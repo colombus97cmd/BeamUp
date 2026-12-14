@@ -17,6 +17,23 @@ import { withExternalBrain, NeedAnswer } from './claude';
 // dernières 24 h ; sinon elle l'exécute elle-même avec l'API (secours quand le PC est éteint).
 
 const ranKey = (name: string) => `beam:v1:agents:external:${name}`;
+const requestKey = (name: string) => `beam:v1:agents:request:${name}`;
+
+/** Agents que le PC de l'administrateur sait exécuter. */
+export const EXTERNAL_AGENTS = ['promotion', 'tournament'] as const;
+export type ExternalAgent = (typeof EXTERNAL_AGENTS)[number];
+export const isExternalAgent = (name: unknown): name is ExternalAgent => (EXTERNAL_AGENTS as readonly string[]).includes(String(name));
+
+/** « Lancer maintenant » depuis la page de pilotage : la demande attend que le PC vienne la chercher (1 h au plus). */
+export const requestRun = (name: ExternalAgent) => redis([['SET', requestKey(name), Date.now(), 'EX', 3600]]);
+
+export const cancelRun = (name: ExternalAgent) => redis([['DEL', requestKey(name)]]);
+
+/** Demandes en attente et dernier passage du PC, pour la page de pilotage et pour la veille du PC. */
+export async function externalStatus(): Promise<Record<ExternalAgent, { requestedAt: number | null; lastRunAt: number | null }>> {
+  const rows = await redis(EXTERNAL_AGENTS.flatMap((n) => [['GET', requestKey(n)], ['GET', ranKey(n)]]));
+  return Object.fromEntries(EXTERNAL_AGENTS.map((n, i) => [n, { requestedAt: Number(rows[2 * i]) || null, lastRunAt: Number(rows[2 * i + 1]) || null }])) as Record<ExternalAgent, { requestedAt: number | null; lastRunAt: number | null }>;
+}
 
 export const externalMode = () => process.env.AGENTS_EXTERNES === '1';
 
@@ -31,7 +48,7 @@ export async function handleExternal(req: Request, name: string, run: () => Prom
   const answers = body && typeof body.answers === 'object' && body.answers !== null ? (body.answers as Record<string, unknown>) : {};
   try {
     const res = await withExternalBrain(answers, run);
-    if (res.ok) await redis([['SET', ranKey(name), Date.now()]]);
+    if (res.ok) await redis([['SET', ranKey(name), Date.now()], ['DEL', requestKey(name)]]);
     return res;
   } catch (e) {
     if (e instanceof NeedAnswer) return NextResponse.json({ need: e.question }, { status: 409 });

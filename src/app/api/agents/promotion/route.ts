@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hasRedis } from '../../../../lib/redis';
 import { isCron, isAdmin } from '../../../../lib/security';
-import { hasClaude } from '../../../../lib/claude';
+import { hasClaude, describeClaudeError } from '../../../../lib/claude';
 import { getSettings } from '../../../../lib/settings';
 import { externalMode, externalRanRecently, handleExternal } from '../../../../lib/externalAgent';
 import { collectKpis } from '../../../../lib/kpis';
@@ -20,7 +20,12 @@ export async function GET(req: Request) {
   if (isCron(req) && externalMode() && hasRedis() && (await externalRanRecently('promotion'))) {
     return NextResponse.json({ skipped: 'Déjà fait par l\'agent extérieur' });
   }
-  return run();
+  try {
+    return await run();
+  } catch (e) {
+    console.error(e);
+    return NextResponse.json({ error: describeClaudeError(e) }, { status: 502 });
+  }
 }
 
 /** Exécution depuis le PC de l'administrateur, sans appel payant à l'API (voir lib/externalAgent.ts). */

@@ -9,6 +9,7 @@ import { collectKpis } from '../../../../lib/kpis';
 import { listItems, PROMO_REPORTS_KEY } from '../../../../lib/promotion';
 import { currentTournament, sponsorPrizes, playersKey, REPORTS_KEY } from '../../../../lib/tournaments';
 import { LOG_KEY } from '../../../../lib/moderationStore';
+import { externalMode, externalStatus } from '../../../../lib/externalAgent';
 
 // Tout ce que la page de pilotage affiche, en un appel. Réservé aux signataires du Safe.
 
@@ -38,6 +39,7 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     admin, readiness, settings, kpis, prizes,
+    externalAgents: externalMode() ? await externalStatus() : null,
     tournament: tournament ? { ...tournament, registered } : null,
     tournamentReports: parse(tReports),
     promoItems,

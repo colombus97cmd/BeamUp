@@ -117,3 +117,12 @@ export async function research(opts: { system: string; prompt: string; maxSearch
   }
   return text;
 }
+
+/** Message lisible pour une erreur de l'API (page de pilotage), au lieu d'une erreur 500 muette. */
+export function describeClaudeError(e: unknown): string {
+  const status = (e as { status?: number })?.status;
+  if (status === 401) return 'La clé ANTHROPIC_API_KEY est refusée par Anthropic (clé invalide ou révoquée) : remplacez-la dans Vercel, ou lancez l\'agent depuis le PC.';
+  if (status === 400 && /credit|balance/i.test(String((e as Error)?.message))) return 'Le compte d\'API Anthropic n\'a plus de crédits.';
+  if (status === 429 || status === 529) return 'L\'API Anthropic est saturée ou limitée pour l\'instant : réessayez plus tard.';
+  return `Erreur de l'agent : ${(e as Error)?.message?.slice(0, 300) || 'inconnue'}`;
+}

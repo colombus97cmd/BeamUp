@@ -5,9 +5,9 @@ import { api, type Data } from './AdminConsole';
 import { Card, ActionButton, fmtDate } from './ui';
 
 const AGENTS = [
-  { key: 'promotionAgent', path: '/api/agents/promotion', name: 'Agent promotionnel', text: 'Chaque mardi : recherche de créateurs et d\'événements, posts, newsletter, cibles de démarchage, décisions à prendre. Tout passe par l\'onglet Promotion.' },
-  { key: 'tournamentAgent', path: '/api/agents/tournament', name: 'Agent des tournois', text: 'Chaque lundi : analyse de l\'audience, création et annonce autonome d\'un tournoi gratuit (Discord + mail), rappels, archivage.' },
-  { key: 'moderationAgent', path: '/api/agents/moderation', name: 'Agent modérateur', text: 'Chaque jour : balaie les nouveaux commentaires et masque ceux contraires à la charte. Le conseil avant envoi fonctionne toujours.' },
+  { key: 'promotionAgent', external: 'promotion', path: '/api/agents/promotion', name: 'Agent promotionnel', text: 'Chaque mardi : recherche de créateurs et d\'événements, posts, newsletter, cibles de démarchage, décisions à prendre. Tout passe par l\'onglet Promotion.' },
+  { key: 'tournamentAgent', external: 'tournament', path: '/api/agents/tournament', name: 'Agent des tournois', text: 'Chaque lundi : analyse de l\'audience, création et annonce autonome d\'un tournoi gratuit (Discord + mail), rappels, archivage.' },
+  { key: 'moderationAgent', external: null, path: '/api/agents/moderation', name: 'Agent modérateur', text: 'Chaque jour : balaie les nouveaux commentaires et masque ceux contraires à la charte. Le conseil avant envoi fonctionne toujours.' },
 ] as const;
 
 const READINESS: [string, string][] = [
@@ -87,12 +87,23 @@ export default function Overview({ data, reload }: { data: Data; reload: () => v
 
       {AGENTS.map((a) => {
         const on = Boolean(data.settings?.[a.key]);
+        const ext = a.external && data.externalAgents ? data.externalAgents[a.external] : null;
         return (
           <Card key={a.key} title={a.name}>
             <p className="text-sm text-gray-400 leading-relaxed mb-4">{a.text}</p>
             <div className="flex flex-wrap items-center gap-2">
               <ActionButton variant={on ? 'danger' : 'primary'} onClick={() => toggle(a.key, !on)}>{on ? 'Arrêter' : 'Activer'}</ActionButton>
-              <ActionButton onClick={async () => { const d = await api(a.path); setResults((x) => ({ ...x, [a.key]: JSON.stringify(d) })); reload(); }}>
+              <ActionButton onClick={async () => {
+                // Agent exécuté depuis le PC : on dépose la demande, le PC vient la chercher. Sinon, exécution par le site.
+                if (ext) {
+                  await api('/api/agents/request', 'POST', { agent: a.external });
+                  setResults((x) => ({ ...x, [a.key]: 'Demande envoyée à votre PC. S\'il est allumé, il la prend en charge en quelques minutes ; actualisez pour suivre.' }));
+                } else {
+                  const d = await api(a.path);
+                  setResults((x) => ({ ...x, [a.key]: JSON.stringify(d) }));
+                }
+                reload();
+              }}>
                 Lancer maintenant
               </ActionButton>
               <span className={`text-[10px] font-black uppercase ${on ? 'text-green-400' : 'text-gray-500'}`}>{on ? 'Actif' : 'Arrêté'}</span>
@@ -102,6 +113,13 @@ export default function Overview({ data, reload }: { data: Data; reload: () => v
                 <input type="checkbox" checked={Boolean(data.settings?.promoAutoDiscord)} onChange={(e) => toggle('promoAutoDiscord', e.target.checked)} />
                 Publier sans validation les posts Discord de l&apos;agent (le reste attend toujours votre validation)
               </label>
+            )}
+            {ext && (
+              <p className="mt-3 text-[11px] text-gray-500">
+                Exécuté depuis votre PC, sans crédit d&apos;API.
+                {ext.requestedAt ? ` Demande en attente depuis ${fmtDate(new Date(ext.requestedAt).toISOString())}.` : ''}
+                {ext.lastRunAt ? ` Dernier passage du PC : ${fmtDate(new Date(ext.lastRunAt).toISOString())}.` : ' Le PC n\'a encore jamais tourné.'}
+              </p>
             )}
             {results[a.key] && <pre className="mt-3 text-[11px] text-gray-400 whitespace-pre-wrap break-all">{results[a.key]}</pre>}
           </Card>

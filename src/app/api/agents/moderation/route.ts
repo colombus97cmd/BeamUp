@@ -5,7 +5,7 @@ import { SUPPORTED_CHAIN_IDS } from '../../../../config/contracts';
 import { moderateBatch } from '../../../../lib/moderation';
 import { worksCount, commentsCount, readComments, cursorKey, hide, logDecision } from '../../../../lib/moderationStore';
 import { mailAdmin } from '../../../../lib/notify';
-import { hasClaude } from '../../../../lib/claude';
+import { hasClaude, describeClaudeError } from '../../../../lib/claude';
 import { getSettings } from '../../../../lib/settings';
 
 // Agent modérateur — balayage périodique (Vercel Cron, voir vercel.json).
@@ -19,6 +19,15 @@ const MAX_PER_RUN = 400;   // plafond de coût par passage ; le reste attend le 
 
 export async function GET(req: Request) {
   if (!isCron(req) && !isAdmin(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
+  try {
+    return await run();
+  } catch (e) {
+    console.error(e);
+    return NextResponse.json({ error: describeClaudeError(e) }, { status: 502 });
+  }
+}
+
+async function run(): Promise<NextResponse> {
   if (!hasRedis() || !hasClaude()) return NextResponse.json({ skipped: 'Redis ou ANTHROPIC_API_KEY manquant' });
   if (!(await getSettings()).moderationAgent) return NextResponse.json({ skipped: 'Agent désactivé (page de pilotage)' });
 
