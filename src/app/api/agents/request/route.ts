@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hasRedis } from '../../../../lib/redis';
 import { isAdmin } from '../../../../lib/security';
-import { externalMode, externalStatus, isExternalAgent, requestRun, cancelRun } from '../../../../lib/externalAgent';
+import { externalStatus, gamesToReview, isExternalAgent, requestRun, cancelRun } from '../../../../lib/externalAgent';
 
 // « Lancer maintenant » pour les agents exécutés depuis le PC de l'administrateur.
 // POST (signataire connecté) : dépose la demande. GET (signataire ou script du PC) : demandes en attente.
@@ -9,13 +9,13 @@ import { externalMode, externalStatus, isExternalAgent, requestRun, cancelRun } 
 
 export async function GET(req: Request) {
   if (!isAdmin(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
-  if (!hasRedis()) return NextResponse.json({ external: false, agents: {} });
-  return NextResponse.json({ external: externalMode(), agents: await externalStatus() });
+  if (!hasRedis()) return NextResponse.json({ external: true, agents: {}, gamesToReview: 0 });
+  return NextResponse.json({ external: true, agents: await externalStatus(), gamesToReview: await gamesToReview() });
 }
 
 export async function POST(req: Request) {
   if (!isAdmin(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
-  if (!hasRedis() || !externalMode()) return NextResponse.json({ error: 'Les agents exécutés depuis le PC ne sont pas activés (AGENTS_EXTERNES).' }, { status: 400 });
+  if (!hasRedis()) return NextResponse.json({ error: 'Redis manquant.' }, { status: 400 });
   const body = await req.json().catch(() => null);
   if (!isExternalAgent(body?.agent)) return NextResponse.json({ error: 'Agent inconnu.' }, { status: 400 });
   await requestRun(body.agent);

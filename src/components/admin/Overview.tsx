@@ -12,7 +12,7 @@ const AGENTS = [
 
 const READINESS: [string, string][] = [
   ['redis', 'Stockage Upstash Redis'],
-  ['claude', 'Clé ANTHROPIC_API_KEY'],
+  ['pc', 'Agents exécutés depuis le PC (ADMIN_SECRET)'],
   ['mail', 'Envoi de mails (RESEND_API_KEY, NEWS_FROM_EMAIL)'],
   ['discord', 'Salon Discord (DISCORD_WEBHOOK_URL)'],
   ['cron', 'Tâches planifiées (CRON_SECRET)'],
@@ -116,7 +116,7 @@ export default function Overview({ data, reload }: { data: Data; reload: () => v
             )}
             {ext && (
               <p className="mt-3 text-[11px] text-gray-500">
-                Exécuté depuis votre PC, sans crédit d&apos;API.
+                Exécuté depuis votre PC, par votre abonnement.
                 {ext.requestedAt ? ` Demande en attente depuis ${fmtDate(new Date(ext.requestedAt).toISOString())}.` : ''}
                 {ext.lastRunAt ? ` Dernier passage du PC : ${fmtDate(new Date(ext.lastRunAt).toISOString())}.` : ' Le PC n\'a encore jamais tourné.'}
               </p>

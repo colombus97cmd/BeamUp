@@ -2,22 +2,19 @@ import { NextResponse } from 'next/server';
 import { redis } from './redis';
 import { isAdmin } from './security';
 import { withExternalBrain, NeedAnswer } from './claude';
+import { REVIEW_PENDING_KEY } from './games/store';
 
-// Agents exécutés depuis le PC de l'administrateur (« cerveau extérieur »).
-//
-// Agents concernés : tournois, promotion et balayage du modérateur. Le conseil du modérateur avant l'envoi d'un
-// commentaire reste sur l'API : il doit répondre à l'instant, le PC ne peut pas le faire.
+// Agents exécutés depuis le PC de l'administrateur, par son abonnement. C'est le SEUL mode : le site n'appelle
+// aucune API d'IA.
 //
 // Le PC appelle  POST /api/agents/<nom>  avec l'en-tête x-admin-secret et le corps { answers }.
-// La route déroule son travail normal ; à chaque question destinée à Claude :
+// La route déroule son travail normal ; à chaque question destinée à l'IA :
 //   - si la réponse est dans answers, elle s'en sert ;
 //   - sinon elle s'arrête et répond 409 { need: { key, kind, system, prompt, schema } }.
-// Le PC fait répondre son propre agent, ajoute la réponse à answers et rappelle la route,
-// jusqu'à obtenir 200. Tous les garde-fous du code (validation, bornes, circuit de pilotage) s'appliquent
-// exactement comme pour l'API.
+// Le PC fait répondre son agent, ajoute la réponse à answers et rappelle la route, jusqu'à obtenir 200.
+// Tous les garde-fous du code (validation, bornes, circuit de pilotage) s'appliquent.
 //
-// AGENTS_EXTERNES=1 : la tâche planifiée de Vercel laisse la main au PC s'il a fait le travail dans les
-// dernières 24 h ; sinon elle l'exécute elle-même avec l'API (secours quand le PC est éteint).
+// PC éteint : rien ne tourne, rien n'est dépensé. Les demandes « Lancer maintenant » attendent une heure.
 
 const ranKey = (name: string) => `beam:v1:agents:external:${name}`;
 const requestKey = (name: string) => `beam:v1:agents:request:${name}`;
@@ -38,12 +35,8 @@ export async function externalStatus(): Promise<Record<ExternalAgent, { requeste
   return Object.fromEntries(EXTERNAL_AGENTS.map((n, i) => [n, { requestedAt: Number(rows[2 * i]) || null, lastRunAt: Number(rows[2 * i + 1]) || null }])) as Record<ExternalAgent, { requestedAt: number | null; lastRunAt: number | null }>;
 }
 
-export const externalMode = () => process.env.AGENTS_EXTERNES === '1';
-
-export async function externalRanRecently(name: string, hours = 24): Promise<boolean> {
-  const [at] = await redis([['GET', ranKey(name)]]);
-  return Boolean(at) && Date.now() - Number(at) < hours * 3600 * 1000;
-}
+/** Réponse des anciennes entrées (tâche planifiée de Vercel, appel direct) : le travail se fait sur le PC. */
+export const PC_ONLY = 'Cet agent est exécuté depuis le PC de l\'administrateur (bouton « Lancer maintenant » ou tâche planifiée du PC).';
 
 export async function handleExternal(req: Request, name: string, run: () => Promise<NextResponse>): Promise<NextResponse> {
   if (!isAdmin(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
@@ -57,4 +50,10 @@ export async function handleExternal(req: Request, name: string, run: () => Prom
     if (e instanceof NeedAnswer) return NextResponse.json({ need: e.question }, { status: 409 });
     throw e;
   }
+}
+
+/** Nombre de jeux déposés qui attendent la relecture de sécurité par le PC. */
+export async function gamesToReview(): Promise<number> {
+  const [n] = await redis([['SCARD', REVIEW_PENDING_KEY]]);
+  return Number(n) || 0;
 }

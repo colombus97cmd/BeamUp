@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redis, hasRedis } from '../../../../lib/redis';
 import { adminIdentity } from '../../../../lib/security';
-import { hasClaude } from '../../../../lib/claude';
 import { hasMail, hasDiscord } from '../../../../lib/notify';
 import { gameProducts } from '../../../../lib/games';
 import { getSettings } from '../../../../lib/settings';
@@ -9,7 +8,7 @@ import { collectKpis } from '../../../../lib/kpis';
 import { listItems, PROMO_REPORTS_KEY } from '../../../../lib/promotion';
 import { currentTournament, sponsorPrizes, playersKey, REPORTS_KEY } from '../../../../lib/tournaments';
 import { LOG_KEY } from '../../../../lib/moderationStore';
-import { externalMode, externalStatus } from '../../../../lib/externalAgent';
+import { externalStatus, gamesToReview } from '../../../../lib/externalAgent';
 
 // Tout ce que la page de pilotage affiche, en un appel. Réservé aux signataires du Safe.
 
@@ -21,7 +20,7 @@ export async function GET(req: Request) {
 
   const readiness = {
     redis: hasRedis(),
-    claude: hasClaude(),
+    pc: Boolean(process.env.ADMIN_SECRET),
     mail: hasMail(),
     discord: hasDiscord(),
     cron: Boolean(process.env.CRON_SECRET),
@@ -39,7 +38,8 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     admin, readiness, settings, kpis, prizes,
-    externalAgents: externalMode() ? await externalStatus() : null,
+    externalAgents: await externalStatus(),
+    gamesToReview: await gamesToReview(),
     tournament: tournament ? { ...tournament, registered } : null,
     tournamentReports: parse(tReports),
     promoItems,

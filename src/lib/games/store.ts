@@ -42,6 +42,8 @@ export const manifestKey = (cid: string) => `beam:v1:game:manifest:${cid}`;
 export const submissionKey = (id: string) => `beam:v1:game:sub:${id}`;
 export const SUBMISSIONS_KEY = 'beam:v1:game:subs';     // liste des identifiants, plus récents d'abord
 export const APPROVED_KEY = 'beam:v1:game:approved';    // CID de manifeste approuvés
+export const REVIEW_PENDING_KEY = 'beam:v1:game:review-pending';            // jeux à relire par l'agent du PC
+export const reviewQuestionKey = (id: string) => `beam:v1:game:review-q:${id}`;  // question préparée au dépôt
 export const currentKey = (originalCid: string) => `beam:v1:game:current:${originalCid}`; // version servie
 
 /** Manifeste à servir pour un jeu : la dernière mise à jour approuvée, sinon l'original. */

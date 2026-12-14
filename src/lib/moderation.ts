@@ -1,6 +1,9 @@
-import { askJSON, hasClaude, FAST_MODEL } from './claude';
+import { askJSON, hasBrain } from './claude';
 
-// Agent modérateur de BeamUp (modèle Haiku 5.5 : classement rapide et peu coûteux).
+// Agent modérateur de BeamUp.
+// - Balayage des commentaires publiés : jugé par l'agent du PC de l'administrateur (moderateBatch).
+// - Conseil immédiat avant l'envoi, signalements, pseudos : filtre de formules évidentes, sans IA (moderateText).
+//   Il ne comprend pas le contexte ; le vrai jugement est celui du balayage.
 // Philosophie : le moins de censure possible. Tout point de vue n'engage que la personne qui l'exprime.
 // On garantit seulement une ambiance sans jugement à l'égard de l'art d'autrui, et le respect de la loi.
 // Ce texte est à la fois la consigne de l'agent et la charte publiée sur /charte : les garder identiques.
@@ -69,22 +72,38 @@ const VERDICT_SCHEMA = {
 
 const OK: Verdict = { decision: 'ok', reason: '', suggestion: '', illegal: false };
 
-/** Classe un texte. Sans clé API, tout passe (la modération ne bloque jamais le site). */
-export async function moderateText(text: string, context = 'commentaire sur une œuvre'): Promise<Verdict> {
-  if (!hasClaude() || !text.trim()) return OK;
-  return askJSON<Verdict>({
-    system: SYSTEM,
-    prompt: `Type de texte : ${context}\n<texte>\n${text.slice(0, 2000)}\n</texte>`,
-    schema: VERDICT_SCHEMA,
-    effort: 'low',
-    maxTokens: 4000,
-    model: FAST_MODEL,
-  });
+// Filtre immédiat. Volontairement court et prudent : seulement des formules sans ambiguïté.
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9$€@.:/ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const SECRETS = /(phrase|cle|clef|seed|mot de passe|mnemoni|recovery)[a-z ]{0,25}(secrete|privee|phrase|wallet|recuperation)|seed phrase|private key|cle privee|phrase secrete/;
+const LURE = /(gagnez|gagner|gratuit|bonus|airdrop|doublez|x2|cadeau|claim|urgent)/;
+const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|xyz|io|app|site|top|click|link|ru|cn)\b)/;
+const INSULTS = /\b(connard|connasse|salope|pute|putain de (toi|merde)|encule|enculee|fdp|fils de pute|ta gueule|ferme ta gueule|nique ta|ntm|abruti|abrutie|ordure|batard|tocard|cretin|cretine|debile|trou du cul|va te faire|sale (merde|chien|chienne|escroc|voleur)|pauvre (type|con|merde)|idiot|imbecile)\b/;
+const CONTEMPT = /^(c ?est |trop |vraiment |quelle? )?(nul|nulle|naze|pourri|pourrie|de la merde|a chier|poubelle|horrible|moche|bidon|zero|null a chier|une daube|daube)( a chier)?[ .!]*$|^(poubelle|a jeter|degueulasse|beurk)[ .!]*$/;
+
+/** Verdict immédiat, sans IA. Ne voit que les formules évidentes ; tout le reste passe et sera jugé au balayage. */
+export function quickVerdict(text: string, context = 'commentaire sur une œuvre'): Verdict {
+  const t = plain(text);
+  if (!t) return OK;
+  if (SECRETS.test(t) || (LURE.test(t) && LINK.test(t) && /wallet|usdt|usdc|crypto|btc|eth|bnb|token|nft/.test(t))) {
+    return { decision: 'masquer', reason: 'Ce message ressemble à une arnaque ou à une tentative d\'hameçonnage.', suggestion: '', illegal: true };
+  }
+  if (INSULTS.test(t)) {
+    return { decision: 'masquer', reason: 'Ce message contient une insulte visant une personne.', suggestion: '', illegal: false };
+  }
+  if (context.startsWith('commentaire') && CONTEMPT.test(t)) {
+    return { decision: 'reformuler', reason: 'Vous pouvez dire ce qui ne vous plaît pas, et pourquoi : c\'est plus utile au créateur.', suggestion: 'Cette œuvre ne me plaît pas.', illegal: false };
+  }
+  return OK;
 }
 
-/** Classe plusieurs commentaires en un seul appel (balayage périodique). */
+/** Classe un texte à l'instant, sans IA (conseil avant envoi, signalement, pseudo). */
+export async function moderateText(text: string, context = 'commentaire sur une œuvre'): Promise<Verdict> {
+  return quickVerdict(text.slice(0, 2000), context);
+}
+
+/** Classe plusieurs commentaires en un seul appel (balayage par l'agent du PC). */
 export async function moderateBatch(texts: string[]): Promise<Verdict[]> {
-  if (!hasClaude() || !texts.length) return texts.map(() => OK);
+  if (!hasBrain() || !texts.length) return texts.map(() => OK);
   const { results } = await askJSON<{ results: (Verdict & { index: number })[] }>({
     system: SYSTEM,
     prompt:
@@ -97,7 +116,6 @@ export async function moderateBatch(texts: string[]): Promise<Verdict[]> {
       additionalProperties: false,
     },
     effort: 'low',
-    model: FAST_MODEL,
     keyByContent: true,
   });
   const byIndex = new Map(results.map((r) => [r.index, r]));

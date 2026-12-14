@@ -1,8 +1,10 @@
-import { askJSON, hasClaude, OPUS } from '../claude';
+import { redis } from '../redis';
 import type { Inspection } from './inspect';
-import type { Review } from './store';
+import { type Review, REVIEW_PENDING_KEY, reviewQuestionKey, getSubmission, saveSubmission } from './store';
 
 // Agent vérificateur : relit le code d'un jeu (HTML et JavaScript) avant qu'un signataire du Safe le valide.
+// La relecture est faite par l'agent du PC de l'administrateur (modèle le plus fort de son abonnement) :
+// au dépôt, la question est préparée et mise en attente ; le PC vient la chercher (route /api/games/review).
 // Il donne un avis ; il ne décide pas. Le jeu tourne de toute façon isolé (domaine séparé, iframe sandbox).
 
 const BUDGET = 120_000; // caractères de code envoyés au maximum
@@ -35,8 +37,8 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-export async function reviewGame(inspection: Inspection, title: string): Promise<Review | undefined> {
-  if (!hasClaude()) return undefined;
+/** Prépare la question de relecture (consigne, code, schéma) à partir du zip inspecté. */
+export function reviewQuestion(inspection: Inspection, title: string) {
   const decoder = new TextDecoder();
   let budget = BUDGET;
   const parts: string[] = [];
@@ -56,7 +58,7 @@ export async function reviewGame(inspection: Inspection, title: string): Promise
   const listing = inspection.files.map((f) => `${f.path} (${f.bytes.byteLength} o${f.encoding ? `, ${f.encoding}` : ''})`).join('\n');
   const findings = inspection.findings.map((x) => `- [${x.severity}] ${x.issue} dans ${x.file} : …${x.excerpt}…`).join('\n') || '(aucun)';
 
-  return askJSON<Review>({
+  return {
     system: SYSTEM,
     prompt:
       `Jeu : « ${title} »\n\nFichiers :\n${listing.slice(0, 20_000)}\n\n` +
@@ -64,7 +66,45 @@ export async function reviewGame(inspection: Inspection, title: string): Promise
       `Motifs repérés par l'analyse automatique :\n${findings}\n\n` +
       `Code :\n${parts.join('\n')}`,
     schema: SCHEMA,
-    effort: 'high',
-    model: OPUS, // relecture de sécurité : on garde le modèle le plus fort, quel que soit le modèle par défaut
-  });
+  };
 }
+
+const REVIEW_DAYS = 14;
+
+/** Met le jeu en attente de relecture par le PC. */
+export async function queueReview(id: string, inspection: Inspection, title: string) {
+  await redis([
+    ['SET', reviewQuestionKey(id), JSON.stringify({ title, ...reviewQuestion(inspection, title) }), 'EX', REVIEW_DAYS * 24 * 3600],
+    ['SADD', REVIEW_PENDING_KEY, id],
+  ]);
+}
+
+/** Prochain jeu à relire, avec sa question ; null s'il n'y en a pas. */
+export async function nextReview(): Promise<{ id: string; title: string; system: string; prompt: string; schema: Record<string, unknown> } | null> {
+  const [ids] = await redis([['SMEMBERS', REVIEW_PENDING_KEY]]);
+  for (const id of (ids as string[]) || []) {
+    const [raw] = await redis([['GET', reviewQuestionKey(id)]]);
+    if (raw) return { id, ...JSON.parse(raw) };
+    await redis([['SREM', REVIEW_PENDING_KEY, id]]); // question expirée
+  }
+  return null;
+}
+
+const VERDICTS = ['sûr', 'à_surveiller', 'dangereux'];
+
+/** Enregistre l'avis rendu par l'agent du PC, après contrôle de sa forme. Renvoie false si l'avis est invalide. */
+export async function saveReview(id: string, review: unknown): Promise<boolean> {
+  const r = review as Review;
+  if (!r || !VERDICTS.includes(r.verdict) || typeof r.summary !== 'string' || !Array.isArray(r.concerns)) return false;
+  const submission = await getSubmission(id);
+  if (!submission) return false;
+  const clean: Review = {
+    verdict: r.verdict,
+    summary: r.summary.slice(0, 2000),
+    concerns: r.concerns.slice(0, 30).map((c) => ({ file: String(c?.file || '').slice(0, 200), issue: String(c?.issue || '').slice(0, 600), severity: String(c?.severity || '') })),
+  };
+  await saveSubmission(id, { ...submission, review: clean });
+  await redis([['DEL', reviewQuestionKey(id)], ['SREM', REVIEW_PENDING_KEY, id]]);
+  return true;
+}
+

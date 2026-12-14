@@ -1,4 +1,4 @@
-import { askJSON, hasClaude } from './claude';
+import { askJSON, hasBrain } from './claude';
 import { BEAMUP_FACTS } from './promotion';
 
 // Textes des vidéos promotionnelles tournées chaque semaine par le robot de tournage (tools/video).
@@ -39,7 +39,7 @@ const fits = (s: string) => s.trim().length > 0 && s.trim().length <= MAX_LINE;
 
 /** Textes de la vidéo de la semaine. En cas d'échec ou de texte trop long, les textes par défaut sont utilisés. */
 export async function weeklyVideoScript(previous: string[]): Promise<{ script: VideoScript; source: 'agent' | 'défaut' }> {
-  if (!hasClaude()) return { script: DEFAULT_SCRIPT, source: 'défaut' };
+  if (!hasBrain()) return { script: DEFAULT_SCRIPT, source: 'défaut' };
   try {
     const r = await askJSON<{ captions: { line1: string; line2: string }[]; postText: string; hashtags: string[] }>({
       system: `Tu es l'agent promotionnel de BeamUp. Tu écris les textes d'une courte vidéo verticale (45 s) montrant une partie de Chains & Crowns.\n\n${BEAMUP_FACTS}\n\nRègles : honnêteté stricte (seulement les faits fournis), aucun NFT présenté comme un placement, aucune promesse de gain, ton fier et chaleureux, français simple. Les prix de l'édition complète sont fixes : 4,99 € (EURI) ou 5 $ (USDC).`,

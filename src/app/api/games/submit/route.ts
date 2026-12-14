@@ -6,7 +6,7 @@ import { getServerClient } from '../../../../lib/rpc';
 import { SUPPORTED_CHAIN_IDS, DEFAULT_CHAIN } from '../../../../config/contracts';
 import { buildGameSubmitMessage } from '../../../../services/gameSubmitMessage';
 import { inspectZip, LIMITS } from '../../../../lib/games/inspect';
-import { reviewGame } from '../../../../lib/games/review';
+import { queueReview } from '../../../../lib/games/review';
 import { uploadPrivate, downloadPrivate, deletePrivateByCid } from '../../../../lib/games/pinata';
 import { Manifest, Submission, manifestKey, saveSubmission, getSubmission, isApproved, SUBMISSIONS_KEY } from '../../../../lib/games/store';
 import { mailAdmin, SITE_URL } from '../../../../lib/notify';
@@ -84,8 +84,9 @@ export async function POST(req: Request) {
   const cid = await uploadPrivate(new TextEncoder().encode(manifestJson), `jeu-manifeste:${title}.json`, { kind: 'jeu-manifeste', creator: base.creator });
   await redis([['SET', manifestKey(cid), manifestJson]]);
 
-  // 3. Avis de l'agent vérificateur (n'empêche pas la soumission s'il échoue : un humain décide).
-  const review = await reviewGame(inspection, title).catch((e) => ({ verdict: 'à_surveiller' as const, summary: `L'agent vérificateur n'a pas pu relire le code (${e?.message || 'erreur'}). Examen humain nécessaire.`, concerns: [] }));
+  // 3. Avis de l'agent vérificateur : demandé au PC de l'administrateur, qui le rendra après coup (un humain décide de toute façon).
+  const review = undefined;
+  await queueReview(cid, inspection, title).catch(() => {});
 
   const already = !updateOf && (await isApproved(cid));
   const submission: Submission = {
@@ -100,8 +101,8 @@ export async function POST(req: Request) {
   if (!already) {
     await mailAdmin(
       `[BeamUp] ${updateOf ? 'Mise à jour' : 'Jeu'} à valider : ${title}`,
-      `Créateur : ${base.creator}\nFichiers : ${inspection.files.length} (${Math.round(inspection.totalBytes / 1024)} Ko)\nAvis de l'agent : ${review?.verdict ?? 'non disponible'} — ${review?.summary ?? ''}\n\nÀ valider sur ${SITE_URL}/pilotage (onglet Jeux).`,
+      `Créateur : ${base.creator}\nFichiers : ${inspection.files.length} (${Math.round(inspection.totalBytes / 1024)} Ko)\nAvis de l'agent vérificateur : en attente (relecture par le PC, visible ensuite dans /pilotage → Jeux)\n\nÀ valider sur ${SITE_URL}/pilotage (onglet Jeux).`,
     ).catch(() => {});
   }
-  return NextResponse.json({ status: submission.status, cid, review: review ? { verdict: review.verdict } : null, findings: inspection.findings.length });
+  return NextResponse.json({ status: submission.status, cid, review: null, findings: inspection.findings.length });
 }

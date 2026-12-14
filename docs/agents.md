@@ -1,6 +1,8 @@
 # Agents BeamUp — mise en service
 
-Trois agents tournent sur Vercel (routes `/api/agents/*`, déclenchées par Vercel Cron, voir `vercel.json`) et utilisent Claude via le SDK Anthropic : Haiku 5.5 par défaut (le moins cher), ou le modèle indiqué par la variable `CLAUDE_MODEL`. Ils sont pilotés depuis **`/pilotage`**, page réservée aux signataires du Safe `0x5DBE…6a1e` (2 signataires, seuil 1, sur les quatre réseaux).
+**Depuis le 14/12/2026, BeamUp n'appelle plus aucune API d'IA payante.** Les agents (tournois, promotion, modérateur, vérificateur des jeux) sont exécutés depuis le PC de l'administrateur, par ses abonnements ; le site ne fait que poser les questions et appliquer ses garde-fous. Les variables `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` et `AGENTS_EXTERNES` ne sont plus lues, et Vercel n'a plus de tâche planifiée pour les agents. Les passages ci-dessous qui parlent de l'API ou de Vercel Cron décrivent l'ancien fonctionnement.
+
+Les routes `/api/agents/*` restent le point d'entrée des agents. Ils sont pilotés depuis **`/pilotage`**, page réservée aux signataires du Safe `0x5DBE…6a1e` (2 signataires, seuil 1, sur les quatre réseaux).
 
 | Agent | Quand | Ce qu'il fait seul | Ce qui attend un signataire |
 |---|---|---|---|
@@ -98,4 +100,18 @@ Appareil perdu ou remplacé : remettre l'enregistrement à zéro avec un script 
     curl -X DELETE https://beamup.beautifull-earthcorp.tech/api/admin/passkey -H "x-admin-secret: …" -H "Content-Type: application/json" -d '{"address":"0x…"}'
 
 Les scripts authentifiés par `ADMIN_SECRET` (agents exécutés depuis le PC) ne passent pas par Windows Hello.
+
+## Fonctionnement sans API (depuis le 14/12/2026)
+
+| Agent | Qui réfléchit | Quand |
+|---|---|---|
+| Tournois | agent `beamuptournois` du PC | lundi 8 h (tâche du PC) ou « Lancer maintenant » |
+| Promotion | agent `beamuppromotion` du PC | mardi 7 h ou « Lancer maintenant » |
+| Modérateur, balayage | agent `moderateur` du PC | tâche du PC, « Lancer maintenant », et dans les minutes qui suivent chaque nouveau commentaire |
+| Modérateur, conseil avant envoi | filtre de formules évidentes, sans IA (`quickVerdict`, `src/lib/moderation.ts`) | à l'instant |
+| Vérificateur des jeux | agent `beamupverificateur` du PC (modèle le plus fort) | après chaque dépôt : `/api/games/review` |
+
+- Dépôt d'un jeu : la question de relecture est préparée et mise en attente ; le PC rend l'avis, visible dans `/pilotage` → Jeux. Le jeu attend de toute façon la validation d'un signataire.
+- PC éteint : rien ne tourne et rien n'est dépensé. Les demandes attendent une heure, les jeux à relire quatorze jours.
+- Côté PC : `Documents\Beautiful Earth Corp\equipe_locale\agents_beamup.py tournament|promotion|moderation|games` et `veille_beamup.py` (toutes les trois minutes).
 

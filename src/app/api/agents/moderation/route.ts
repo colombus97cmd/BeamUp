@@ -5,9 +5,8 @@ import { SUPPORTED_CHAIN_IDS } from '../../../../config/contracts';
 import { moderateBatch } from '../../../../lib/moderation';
 import { worksCount, commentsCount, readComments, cursorKey, hide, logDecision } from '../../../../lib/moderationStore';
 import { mailAdmin } from '../../../../lib/notify';
-import { hasClaude, describeClaudeError } from '../../../../lib/claude';
 import { getSettings } from '../../../../lib/settings';
-import { externalMode, externalRanRecently, handleExternal } from '../../../../lib/externalAgent';
+import { handleExternal, PC_ONLY } from '../../../../lib/externalAgent';
 
 // Agent modérateur — balayage périodique (Vercel Cron, voir vercel.json).
 // Lit les nouveaux commentaires sur chaque réseau depuis le dernier passage, les classe selon la charte
@@ -18,25 +17,17 @@ export const maxDuration = 60;
 const BATCH = 40;          // commentaires par appel à Claude
 const MAX_PER_RUN = 400;   // plafond de coût par passage ; le reste attend le passage suivant
 
+/** Ancienne entrée (tâche planifiée de Vercel, appel direct) : le travail se fait désormais sur le PC. */
 export async function GET(req: Request) {
   if (!isCron(req) && !isAdmin(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
-  // Le PC de l'administrateur a déjà balayé les commentaires dans les dernières 24 h : la tâche planifiée lui laisse la main.
-  if (isCron(req) && externalMode() && hasRedis() && (await externalRanRecently('moderation'))) {
-    return NextResponse.json({ skipped: 'Déjà fait par l\'agent extérieur' });
-  }
-  try {
-    return await run();
-  } catch (e) {
-    console.error(e);
-    return NextResponse.json({ error: describeClaudeError(e) }, { status: 502 });
-  }
+  return NextResponse.json({ skipped: PC_ONLY });
 }
 
-/** Exécution depuis le PC de l'administrateur, sans appel payant à l'API (voir lib/externalAgent.ts). */
+/** Exécution depuis le PC de l'administrateur, par son abonnement (voir lib/externalAgent.ts). */
 export const POST = (req: Request) => handleExternal(req, 'moderation', run);
 
 async function run(): Promise<NextResponse> {
-  if (!hasRedis() || !hasClaude()) return NextResponse.json({ skipped: 'Redis ou ANTHROPIC_API_KEY manquant' });
+  if (!hasRedis()) return NextResponse.json({ skipped: 'Redis manquant' });
   if (!(await getSettings()).moderationAgent) return NextResponse.json({ skipped: 'Agent désactivé (page de pilotage)' });
 
   let scanned = 0;
