@@ -1,4 +1,4 @@
-import { askJSON, hasClaude } from '../claude';
+import { askJSON, hasClaude, OPUS } from '../claude';
 import type { Inspection } from './inspect';
 import type { Review } from './store';
 
@@ -65,5 +65,6 @@ export async function reviewGame(inspection: Inspection, title: string): Promise
       `Code :\n${parts.join('\n')}`,
     schema: SCHEMA,
     effort: 'high',
+    model: OPUS, // relecture de sécurité : on garde le modèle le plus fort, quel que soit le modèle par défaut
   });
 }

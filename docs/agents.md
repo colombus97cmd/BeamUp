@@ -1,6 +1,6 @@
 # Agents BeamUp — mise en service
 
-Trois agents tournent sur Vercel (routes `/api/agents/*`, déclenchées par Vercel Cron, voir `vercel.json`) et utilisent Claude (`claude-opus-5-5`) via le SDK Anthropic. Ils sont pilotés depuis **`/pilotage`**, page réservée aux signataires du Safe `0x5DBE…6a1e` (2 signataires, seuil 1, sur les quatre réseaux).
+Trois agents tournent sur Vercel (routes `/api/agents/*`, déclenchées par Vercel Cron, voir `vercel.json`) et utilisent Claude via le SDK Anthropic : Haiku 5.5 par défaut (le moins cher), ou le modèle indiqué par la variable `CLAUDE_MODEL`. Ils sont pilotés depuis **`/pilotage`**, page réservée aux signataires du Safe `0x5DBE…6a1e` (2 signataires, seuil 1, sur les quatre réseaux).
 
 | Agent | Quand | Ce qu'il fait seul | Ce qui attend un signataire |
 |---|---|---|---|
@@ -67,3 +67,18 @@ Nombre de joueurs impair : un joueur exempté par ronde (1 point, jamais deux fo
 ## Reste à faire
 
 - Comptes officiels BeamUp sur les réseaux sociaux (l'agent rédige des posts X, Instagram, TikTok, LinkedIn et Facebook, publiés à la main).
+
+## Agents exécutés depuis le PC (sans crédit d'API)
+
+Les agents des tournois et de la promotion peuvent tourner depuis le PC de l'administrateur, par un abonnement, au lieu de l'API payante. Le site garde tous ses garde-fous ; seule la « réflexion » change de place.
+
+Fonctionnement (`src/lib/externalAgent.ts`, `src/lib/claude.ts`) : le PC appelle `POST /api/agents/tournament` ou `/api/agents/promotion` avec l'en-tête `x-admin-secret` et un corps `{ "answers": {} }`. La route se déroule normalement ; à chaque question destinée à Claude, elle répond `409 { need: { key, kind, system, prompt, schema } }`. Le PC fait répondre son agent, ajoute la réponse sous `answers[key]` et rappelle la route, jusqu'à recevoir `200`.
+
+| Variable (Vercel) | Rôle |
+|---|---|
+| `ADMIN_SECRET` | Obligatoire pour ce mode : secret long et aléatoire, le même que dans `beamup_agent.env` sur le PC |
+| `AGENTS_EXTERNES` | `1` : la tâche planifiée de Vercel laisse la main au PC s'il a fait le travail dans les dernières 24 h ; sinon elle l'exécute elle-même avec l'API (secours quand le PC est éteint) |
+| `CLAUDE_MODEL` | Facultatif : modèle de l'API pour le secours des agents (défaut `claude-haiku-5-5`). La relecture de sécurité des jeux reste toujours sur Opus. |
+
+Côté PC : `Documents\Beautiful Earth Corp\equipe_locale\agents_beamup.py tournament|promotion`, à planifier **avant** les tâches de Vercel (lundi et mardi matin). La modération reste sur le site (Haiku) : elle agit aussi en direct, avant l'envoi d'un commentaire.
+
