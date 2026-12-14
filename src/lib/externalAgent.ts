@@ -5,6 +5,9 @@ import { withExternalBrain, NeedAnswer } from './claude';
 
 // Agents exécutés depuis le PC de l'administrateur (« cerveau extérieur »).
 //
+// Agents concernés : tournois, promotion et balayage du modérateur. Le conseil du modérateur avant l'envoi d'un
+// commentaire reste sur l'API : il doit répondre à l'instant, le PC ne peut pas le faire.
+//
 // Le PC appelle  POST /api/agents/<nom>  avec l'en-tête x-admin-secret et le corps { answers }.
 // La route déroule son travail normal ; à chaque question destinée à Claude :
 //   - si la réponse est dans answers, elle s'en sert ;
@@ -20,7 +23,7 @@ const ranKey = (name: string) => `beam:v1:agents:external:${name}`;
 const requestKey = (name: string) => `beam:v1:agents:request:${name}`;
 
 /** Agents que le PC de l'administrateur sait exécuter. */
-export const EXTERNAL_AGENTS = ['promotion', 'tournament'] as const;
+export const EXTERNAL_AGENTS = ['promotion', 'tournament', 'moderation'] as const;
 export type ExternalAgent = (typeof EXTERNAL_AGENTS)[number];
 export const isExternalAgent = (name: unknown): name is ExternalAgent => (EXTERNAL_AGENTS as readonly string[]).includes(String(name));
 

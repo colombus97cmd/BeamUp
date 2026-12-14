@@ -41,11 +41,15 @@ export const withExternalBrain = <T>(answers: Record<string, unknown>, fn: () =>
  * La clé = rang de l'appel dans la requête + empreinte de la consigne et du schéma : elle reste stable
  * d'un passage à l'autre même si les données (date, indicateurs) ont bougé entre-temps.
  */
-function external<T>(q: Omit<ExternalQuestion, 'key'>, valid: (v: unknown) => boolean): T | undefined {
+function external<T>(q: Omit<ExternalQuestion, 'key'>, valid: (v: unknown) => boolean, byContent = false): T | undefined {
   const store = brain.getStore();
   if (!store) return undefined;
-  const print = createHash('sha256').update(`${q.kind}\n${q.system}\n${JSON.stringify(q.schema ?? null)}`).digest('hex').slice(0, 16);
-  const key = `${store.n++}:${print}`;
+  const print = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+  const base = `${q.kind}\n${q.system}\n${JSON.stringify(q.schema ?? null)}`;
+  // byContent : la question est identifiée par son contenu exact (lots de commentaires). Indispensable quand la
+  // route agit entre deux questions : au passage suivant, la première question n'est plus posée, et une clé
+  // fondée sur le rang ferait appliquer l'ancienne réponse à un autre lot.
+  const key = byContent ? `c:${print(`${base}\n${q.prompt}`)}` : `${store.n++}:${print(base)}`;
   const answer = store.answers[key];
   if (answer !== undefined && valid(answer)) return answer as T;
   throw new NeedAnswer({ key, ...q });
@@ -69,8 +73,10 @@ export async function askJSON<T>(opts: {
   effort: 'low' | 'medium' | 'high';
   maxTokens?: number;
   model?: string;
+  /** Cerveau extérieur : identifier la question par son contenu (voir external). */
+  keyByContent?: boolean;
 }): Promise<T> {
-  const fromOutside = external<T>({ kind: 'json', system: opts.system, prompt: opts.prompt, schema: opts.schema, effort: opts.effort }, hasRequired(opts.schema));
+  const fromOutside = external<T>({ kind: 'json', system: opts.system, prompt: opts.prompt, schema: opts.schema, effort: opts.effort }, hasRequired(opts.schema), opts.keyByContent);
   if (fromOutside !== undefined) return fromOutside;
 
   const model = opts.model ?? MODEL;

@@ -7,7 +7,7 @@ import { Card, ActionButton, fmtDate } from './ui';
 const AGENTS = [
   { key: 'promotionAgent', external: 'promotion', path: '/api/agents/promotion', name: 'Agent promotionnel', text: 'Chaque mardi : recherche de créateurs et d\'événements, posts, newsletter, cibles de démarchage, décisions à prendre. Tout passe par l\'onglet Promotion.' },
   { key: 'tournamentAgent', external: 'tournament', path: '/api/agents/tournament', name: 'Agent des tournois', text: 'Chaque lundi : analyse de l\'audience, création et annonce autonome d\'un tournoi gratuit (Discord + mail), rappels, archivage.' },
-  { key: 'moderationAgent', external: null, path: '/api/agents/moderation', name: 'Agent modérateur', text: 'Chaque jour : balaie les nouveaux commentaires et masque ceux contraires à la charte. Le conseil avant envoi fonctionne toujours.' },
+  { key: 'moderationAgent', external: 'moderation', path: '/api/agents/moderation', name: 'Agent modérateur', text: 'Chaque jour : balaie les nouveaux commentaires et masque ceux contraires à la charte. Le conseil avant envoi fonctionne toujours.' },
 ] as const;
 
 const READINESS: [string, string][] = [

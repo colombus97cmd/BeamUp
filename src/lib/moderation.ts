@@ -98,6 +98,7 @@ export async function moderateBatch(texts: string[]): Promise<Verdict[]> {
     },
     effort: 'low',
     model: FAST_MODEL,
+    keyByContent: true,
   });
   const byIndex = new Map(results.map((r) => [r.index, r]));
   return texts.map((_, i) => {

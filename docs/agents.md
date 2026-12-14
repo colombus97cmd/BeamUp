@@ -70,7 +70,7 @@ Nombre de joueurs impair : un joueur exempté par ronde (1 point, jamais deux fo
 
 ## Agents exécutés depuis le PC (sans crédit d'API)
 
-Les agents des tournois et de la promotion peuvent tourner depuis le PC de l'administrateur, par un abonnement, au lieu de l'API payante. Le site garde tous ses garde-fous ; seule la « réflexion » change de place.
+Les agents des tournois et de la promotion, ainsi que le balayage quotidien du modérateur, peuvent tourner depuis le PC de l'administrateur, par un abonnement, au lieu de l'API payante. Le site garde tous ses garde-fous ; seule la « réflexion » change de place.
 
 Fonctionnement (`src/lib/externalAgent.ts`, `src/lib/claude.ts`) : le PC appelle `POST /api/agents/tournament` ou `/api/agents/promotion` avec l'en-tête `x-admin-secret` et un corps `{ "answers": {} }`. La route se déroule normalement ; à chaque question destinée à Claude, elle répond `409 { need: { key, kind, system, prompt, schema } }`. Le PC fait répondre son agent, ajoute la réponse sous `answers[key]` et rappelle la route, jusqu'à recevoir `200`.
 
@@ -80,7 +80,9 @@ Fonctionnement (`src/lib/externalAgent.ts`, `src/lib/claude.ts`) : le PC appelle
 | `AGENTS_EXTERNES` | `1` : la tâche planifiée de Vercel laisse la main au PC s'il a fait le travail dans les dernières 24 h ; sinon elle l'exécute elle-même avec l'API (secours quand le PC est éteint) |
 | `CLAUDE_MODEL` | Facultatif : modèle de l'API pour le secours des agents (défaut `claude-haiku-5-5`). La relecture de sécurité des jeux reste toujours sur Opus. |
 
-Côté PC : `Documents\Beautiful Earth Corp\equipe_locale\agents_beamup.py tournament|promotion`, à planifier **avant** les tâches de Vercel (lundi et mardi matin). La modération reste sur le site (Haiku) : elle agit aussi en direct, avant l'envoi d'un commentaire.
+Côté PC : `Documents\Beautiful Earth Corp\equipe_locale\agents_beamup.py tournament|promotion`, à planifier **avant** les tâches de Vercel (lundi et mardi matin). Seul le conseil du modérateur avant l'envoi d'un commentaire reste sur l'API (Haiku) : il doit répondre à l'instant. Si l'API est indisponible, le commentaire passe sans conseil.
+
+« Lancer maintenant » (page de pilotage) : pour ces trois agents, le bouton dépose une demande (`/api/agents/request`) que le PC vient chercher toutes les trois minutes (`veille_beamup.py`) ; elle expire au bout d'une heure si le PC est éteint.
 
 ## Connexion à /pilotage : wallet + Windows Hello
 
