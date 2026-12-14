@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAccount, useSignMessage } from 'wagmi';
 import { ConnectKitButton } from 'connectkit';
-import { ShieldCheck, Loader2, LogOut, RefreshCw, Megaphone, Swords, MessageSquareWarning, LayoutDashboard, Gamepad2 } from 'lucide-react';
+import { startRegistration, startAuthentication } from '@simplewebauthn/browser';
+import { ShieldCheck, Fingerprint, Loader2, LogOut, RefreshCw, Megaphone, Swords, MessageSquareWarning, LayoutDashboard, Gamepad2 } from 'lucide-react';
 import { adminMessage } from '../../lib/adminMessage';
 import Overview from './Overview';
 import PromotionPanel from './PromotionPanel';
@@ -32,6 +33,8 @@ export default function AdminConsole() {
   const { address, isConnected } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const [admin, setAdmin] = useState<string | null | undefined>(undefined);
+  // Étape de connexion : wallet, puis Windows Hello (register = premier enregistrement de l'appareil, verify = confirmation).
+  const [step, setStep] = useState<'wallet' | 'register' | 'verify' | 'done'>('wallet');
   const [data, setData] = useState<Data | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('overview');
   const [busy, setBusy] = useState(false);
@@ -44,9 +47,28 @@ export default function AdminConsole() {
   }, []);
 
   useEffect(() => {
-    api('/api/admin/session').then((d) => setAdmin(d.admin)).catch(() => setAdmin(null));
+    api('/api/admin/passkey')
+      .then((d) => { setStep(d.step); setAdmin(d.step === 'done' ? d.address : null); })
+      .catch(() => setAdmin(null));
   }, []);
   useEffect(() => { if (admin) load(); }, [admin, load]);
+
+  // Seconde étape : confirmation d'identité sur l'appareil (Windows Hello). Le serveur n'ouvre l'administration qu'après.
+  const hello = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const { mode, options } = await api('/api/admin/passkey', 'POST', { action: 'options' });
+      const response = mode === 'register' ? await startRegistration({ optionsJSON: options }) : await startAuthentication({ optionsJSON: options });
+      const done = await api('/api/admin/passkey', 'POST', { action: mode, response });
+      setStep('done');
+      setAdmin(done.address);
+    } catch (e: any) {
+      setError(e?.name === 'NotAllowedError' ? 'Vérification annulée ou refusée par l\'appareil.' : e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const login = async () => {
     setBusy(true);
@@ -55,7 +77,8 @@ export default function AdminConsole() {
       const issuedAt = Date.now();
       const signature = await signMessageAsync({ message: adminMessage(address!, issuedAt) });
       await api('/api/admin/session', 'POST', { address, issuedAt, signature });
-      setAdmin(address!.toLowerCase());
+      const next = await api('/api/admin/passkey');
+      setStep(next.step);
     } catch (e: any) {
       setError(e?.shortMessage || e.message);
     } finally {
@@ -66,17 +89,37 @@ export default function AdminConsole() {
   const logout = async () => {
     await api('/api/admin/session', 'DELETE').catch(() => {});
     setAdmin(null);
+    setStep('wallet');
     setData(null);
   };
 
   if (admin === undefined) return <main className="p-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-gray-500" /></main>;
+
+  if (!admin && (step === 'register' || step === 'verify')) {
+    return (
+      <main className="max-w-md mx-auto px-4 py-20 text-center space-y-6">
+        <Fingerprint className="w-10 h-10 text-[#00f2ff] mx-auto" />
+        <h1 className="text-3xl font-black tracking-tight">Windows Hello</h1>
+        <p className="text-gray-400 text-sm leading-relaxed">
+          {step === 'register'
+            ? 'Wallet reconnu. Enregistrez maintenant cet appareil : il vous sera demandé à chaque connexion, en plus du wallet. Utilisez l\'ordinateur qui servira au pilotage.'
+            : 'Wallet reconnu. Confirmez votre identité sur cet appareil (visage, empreinte ou code PIN) pour entrer.'}
+        </p>
+        <button onClick={hello} disabled={busy} className="inline-flex items-center gap-2 px-6 py-3 bg-[#00f2ff] text-black font-black uppercase tracking-widest text-xs rounded-full disabled:opacity-40">
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} {step === 'register' ? 'Enregistrer cet appareil' : 'Confirmer avec Windows Hello'}
+        </button>
+        <div><button onClick={logout} className="text-[11px] text-gray-500 underline">Annuler</button></div>
+        {error && <p className="text-red-400 text-sm" role="alert">{error}</p>}
+      </main>
+    );
+  }
 
   if (!admin) {
     return (
       <main className="max-w-md mx-auto px-4 py-20 text-center space-y-6">
         <ShieldCheck className="w-10 h-10 text-[#00f2ff] mx-auto" />
         <h1 className="text-3xl font-black tracking-tight">Pilotage</h1>
-        <p className="text-gray-400 text-sm leading-relaxed">Réservé aux signataires du Safe propriétaire de BeamUp. Connectez votre wallet de signataire, puis signez le message de connexion (aucune transaction).</p>
+        <p className="text-gray-400 text-sm leading-relaxed">Réservé aux signataires du Safe propriétaire de BeamUp. Connectez votre wallet de signataire, signez le message de connexion (aucune transaction), puis confirmez votre identité avec Windows Hello.</p>
         <div className="flex justify-center"><ConnectKitButton /></div>
         {isConnected && (
           <button onClick={login} disabled={busy} className="inline-flex items-center gap-2 px-6 py-3 bg-[#00f2ff] text-black font-black uppercase tracking-widest text-xs rounded-full disabled:opacity-40">

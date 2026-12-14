@@ -82,3 +82,18 @@ Fonctionnement (`src/lib/externalAgent.ts`, `src/lib/claude.ts`) : le PC appelle
 
 Côté PC : `Documents\Beautiful Earth Corp\equipe_locale\agents_beamup.py tournament|promotion`, à planifier **avant** les tâches de Vercel (lundi et mardi matin). La modération reste sur le site (Haiku) : elle agit aussi en direct, avant l'envoi d'un commentaire.
 
+## Connexion à /pilotage : wallet + Windows Hello
+
+Deux contrôles, tous deux obligatoires (`src/lib/adminAuth.ts`, `src/lib/adminPasskey.ts`, route `/api/admin/passkey`) :
+
+1. le wallet d'un signataire du Safe signe le message de connexion ;
+2. le signataire confirme son identité sur son appareil avec Windows Hello (visage, empreinte ou code PIN de sa session Windows). Standard WebAuthn, authentificateur intégré à l'appareil, vérification de l'utilisateur exigée.
+
+À la première connexion, le signataire enregistre son appareil ; ensuite seul cet appareil est accepté (un appareil par signataire). La clé privée reste dans l'appareil ; le site ne garde que la clé publique. Tant que la seconde étape n'est pas faite, la session n'ouvre aucune route d'administration.
+
+Appareil perdu ou remplacé : remettre l'enregistrement à zéro avec un script muni de `ADMIN_SECRET`, puis se reconnecter pour enregistrer le nouvel appareil :
+
+    curl -X DELETE https://beamup.beautifull-earthcorp.tech/api/admin/passkey -H "x-admin-secret: …" -H "Content-Type: application/json" -d '{"address":"0x…"}'
+
+Les scripts authentifiés par `ADMIN_SECRET` (agents exécutés depuis le PC) ne passent pas par Windows Hello.
+

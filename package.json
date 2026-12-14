@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.0",
     "@tanstack/react-query": "^5.90.21",
     "connectkit": "^1.9.1",
     "dotenv": "^17.3.1",

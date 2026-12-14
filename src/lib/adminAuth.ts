@@ -8,6 +8,8 @@ import { adminMessage } from './adminMessage';
 // 1. Le signataire signe un message avec son wallet (aucune transaction).
 // 2. Le serveur vérifie la signature (wallets classiques et wallets-contrats) et que l'adresse figure dans getOwners() du Safe.
 // 3. Il pose un cookie de session signé (HMAC, ADMIN_SESSION_SECRET), valable 8 heures.
+// 4. Cette session reste « en attente » tant que le signataire n'a pas confirmé son identité sur son appareil
+//    (Windows Hello, voir lib/adminPasskey.ts). En attente, elle n'ouvre aucune route d'administration.
 // Un signataire retiré du Safe perd l'accès au plus tard à l'expiration de sa session.
 
 const SAFE_ABI = parseAbi(['function getOwners() view returns (address[])']);
@@ -44,23 +46,37 @@ export async function openSession(address: string, issuedAt: number, signature: 
   } catch { valid = false; }
   if (!valid) return null;
   if (!(await safeOwners()).includes(addr)) return null;
-  const payload = `${addr}.${Date.now() + SESSION_HOURS * 3600_000}`;
+  return sessionToken(addr, false);
+}
+
+/** Jeton de session. verified = identité confirmée sur l'appareil (Windows Hello). */
+export function sessionToken(addr: string, verified: boolean, expires = Date.now() + SESSION_HOURS * 3600_000): string {
+  const payload = `${addr}.${expires}.${verified ? '1' : '0'}`;
   return `${payload}.${sign(payload)}`;
 }
 
-/** Adresse du signataire connecté, ou null. */
-export function sessionAddress(req: Request): string | null {
+interface Session { address: string; expires: number; verified: boolean }
+
+/** Session portée par le cookie, vérifiée ou encore en attente de Windows Hello ; null si absente ou invalide. */
+export function readSession(req: Request): Session | null {
   const cookie = (req.headers.get('cookie') || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${SESSION_COOKIE}=`));
   if (!cookie) return null;
-  const [addr, exp, mac] = decodeURIComponent(cookie.slice(SESSION_COOKIE.length + 1)).split('.');
-  if (!addr || !exp || !mac || Number(exp) < Date.now()) return null;
+  const [addr, exp, flag, mac] = decodeURIComponent(cookie.slice(SESSION_COOKIE.length + 1)).split('.');
+  if (!addr || !exp || !flag || !mac || Number(exp) < Date.now()) return null;
   try {
-    const expected = Buffer.from(sign(`${addr}.${exp}`));
+    const expected = Buffer.from(sign(`${addr}.${exp}.${flag}`));
     const given = Buffer.from(mac);
-    return expected.length === given.length && timingSafeEqual(expected, given) ? addr : null;
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+    return { address: addr, expires: Number(exp), verified: flag === '1' };
   } catch {
     return null;
   }
+}
+
+/** Adresse du signataire connecté ET vérifié sur son appareil, ou null. Seule cette session ouvre l'administration. */
+export function sessionAddress(req: Request): string | null {
+  const s = readSession(req);
+  return s && s.verified ? s.address : null;
 }
 
 export const sessionCookie = (token: string) =>
